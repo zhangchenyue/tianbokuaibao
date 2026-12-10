@@ -35,7 +35,7 @@ export async function workerSource(root) {
   const assets = [];
   for (const filename of paths) {
     const content = await readFile(resolve(root, filename));
-    assets.push({ url: `/${filename}`, bytes: content.length, integrity: `sha256-${createHash('sha256').update(content).digest('base64')}` });
+    assets.push({ url: filename, bytes: content.length, integrity: `sha256-${createHash('sha256').update(content).digest('base64')}` });
   }
   const source = await readFile(resolve(root, 'sw.js'), 'utf8');
   const version = createHash('sha256').update(JSON.stringify(assets)).update(source).digest('hex').slice(0, 20);

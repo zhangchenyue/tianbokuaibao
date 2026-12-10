@@ -40,8 +40,8 @@ test('static server restricts files and versions the complete offline bundle', a
   await t.test('lazy audio is precached; edits change version without restart', async () => {
     const metadata = async () => JSON.parse((await (await get('/sw.js')).text()).split('\n')[0].slice(16, -1));
     const first = await metadata();
-    assert(first.assets.some((asset) => asset.url === '/assets/audio/voice/start.wav'));
-    assert(first.assets.some((asset) => asset.url === '/assets/audio/bgm.mp3'));
+    assert(first.assets.some((asset) => asset.url === 'assets/audio/voice/start.wav'));
+    assert(first.assets.some((asset) => asset.url === 'assets/audio/bgm.mp3'));
     assert(first.assets.every((asset) => !/candidates|\.local|leak|server\.mjs/.test(asset.url)));
     assert(first.assets.every((asset) => asset.integrity.startsWith('sha256-')));
     await writeFile(resolve(root, 'css/style.css'), 'body{color:red}');
@@ -49,14 +49,14 @@ test('static server restricts files and versions the complete offline bundle', a
   });
 });
 
-function worker({ fail = false } = {}) {
+function worker({ fail = false, href = 'https://game.local/sw.js' } = {}) {
   const stores = new Map([['tianbao-offline-old', new Map()], ['unrelated-cache', new Map()]]);
   const handlers = new Map();
   const messages = [];
   const state = { fail };
   let claims = 0;
   let fetches = 0;
-  const resources = [{ url: '/index.html', bytes: 4, integrity: 'sha256-home' }, { url: '/assets/audio/bgm.mp3', bytes: 10, integrity: 'sha256-music' }];
+  const resources = [{ url: 'index.html', bytes: 4, integrity: 'sha256-home' }, { url: 'assets/audio/bgm.mp3', bytes: 10, integrity: 'sha256-music' }];
   const client = { postMessage: (message) => messages.push(message) };
   const caches = {
     keys: async () => [...stores.keys()],
@@ -75,12 +75,13 @@ function worker({ fail = false } = {}) {
     URL, Response, Request, Headers, Set, caches,
     fetch: async (url, options) => {
       fetches++;
+      const pathname = new URL(String(url)).pathname;
       assert.equal(options.cache, 'no-store');
-      assert.equal(options.integrity, resources.find((asset) => asset.url === url).integrity);
-      if (state.fail && url.endsWith('mp3')) return new Response('', { status: 500 });
-      return new Response(url.endsWith('mp3') ? '0123456789' : 'home', { headers: { 'Content-Type': url.endsWith('mp3') ? 'audio/mpeg' : 'text/html' } });
+      assert.equal(options.integrity, resources.find((asset) => pathname.endsWith(asset.url)).integrity);
+      if (state.fail && pathname.endsWith('mp3')) return new Response('', { status: 500 });
+      return new Response(pathname.endsWith('mp3') ? '0123456789' : 'home', { headers: { 'Content-Type': pathname.endsWith('mp3') ? 'audio/mpeg' : 'text/html' } });
     },
-    self: { location: { origin: 'https://game.local' }, addEventListener: (name, fn) => handlers.set(name, fn), clients: { matchAll: async () => [client], claim: async () => { claims++; } } },
+    self: { location: { origin: 'https://game.local', href }, addEventListener: (name, fn) => handlers.set(name, fn), clients: { matchAll: async () => [client], claim: async () => { claims++; } } },
   });
   return {
     stores, messages, get claims() { return claims; }, get fetches() { return fetches; },
@@ -145,7 +146,7 @@ test('partial storage loss is detected and repair restores missing resources', a
   sw.stores.get('tianbao-offline-new').delete('/assets/audio/bgm.mp3');
   await sw.dispatch('message', { data: { type: 'CACHE_STATUS' } });
   assert.equal(sw.messages.at(-1).type, 'CACHE_MISSING');
-  assert.deepEqual([...sw.messages.at(-1).missing], ['/assets/audio/bgm.mp3']);
+  assert.deepEqual([...sw.messages.at(-1).missing], ['assets/audio/bgm.mp3']);
   assert.equal(sw.messages.at(-1).origin, 'https://game.local');
   assert.equal((await sw.request('/assets/audio/bgm.mp3')).status, 503);
   await sw.dispatch('message', { data: { type: 'CACHE_REPAIR' } });
@@ -160,7 +161,7 @@ test('interrupted repair keeps the cached bundle and reports what is still missi
   sw.fail = true;
   await sw.dispatch('message', { data: { type: 'CACHE_REPAIR' } });
   assert.equal(sw.messages.at(-1).type, 'CACHE_ERROR');
-  assert.deepEqual([...sw.messages.at(-1).missing], ['/assets/audio/bgm.mp3']);
+  assert.deepEqual([...sw.messages.at(-1).missing], ['assets/audio/bgm.mp3']);
   assert(sw.stores.get('tianbao-offline-new').has('/index.html'), 'verified assets survive a failed repair');
 });
 
@@ -175,9 +176,9 @@ test('lost app shell still exposes recovery without any external assets', async 
   const html = await response.text();
   assert.match(html, /离线包需要修复/);
   assert.match(html, /CACHE_REPAIR/);
-  assert.match(html, /入口 https:\/\/game\.local · 版本 new · 缺失 2 \/ 2 个文件/);
-  assert.match(html, /\/index\.html/);
-  assert.match(html, /\/assets\/audio\/bgm\.mp3/);
+  assert.match(html, /入口 https:\/\/game\.local\/ · 版本 new · 缺失 2 \/ 2 个文件/);
+  assert.match(html, /index\.html/);
+  assert.match(html, /assets\/audio\/bgm\.mp3/);
   assert(!/<script[^>]*src=|<link|<img/.test(html));
   new vm.Script(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
   await sw.dispatch('message', { data: { type: 'CACHE_REPAIR' } });
@@ -295,4 +296,14 @@ test('static build matches the LAN server bundle and excludes private files', as
   assert.equal(built, served, 'static sw.js must byte-match what the LAN server generates');
   assert.match(built, new RegExp(`"version":"${result.version}"`));
   assert.equal(result.files, 8);
+});
+
+test('project subpath hosting stays scoped to its own directory', async () => {
+  const sw = worker({ href: 'https://game.local/tianbao/sw.js' });
+  await sw.dispatch('install');
+  assert.equal(await (await sw.request('/tianbao/?from=homescreen')).text(), 'home');
+  assert.equal(await (await sw.request('/tianbao/assets/audio/bgm.mp3')).text(), '0123456789');
+  assert(sw.stores.get('tianbao-offline-new').has('/tianbao/index.html'), 'cache keys are scoped to the deployment directory');
+  assert.equal(sw.request('/assets/audio/bgm.mp3'), undefined, 'paths outside the deployment are not intercepted');
+  assert.equal(sw.request('/tianbao/robots.txt'), undefined);
 });

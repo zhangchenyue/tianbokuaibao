@@ -2,6 +2,17 @@ const CACHE_PREFIX = 'tianbao-offline-';
 const CACHE_NAME = `${CACHE_PREFIX}${OFFLINE.version}`;
 const assetPaths = new Set(OFFLINE.assets.map((asset) => asset.url));
 const totalBytes = OFFLINE.assets.reduce((total, asset) => total + asset.bytes, 0);
+const scopeUrl = new URL('./', self.location.href);
+
+function assetKey(url) {
+  if (!url.pathname.startsWith(scopeUrl.pathname)) return null;
+  const path = url.pathname.slice(scopeUrl.pathname.length);
+  return path === '' || path.endsWith('/') ? 'index.html' : path;
+}
+
+function cacheKey(assetUrl) {
+  return scopeUrl.pathname + assetUrl;
+}
 
 async function notify(message) {
   for (const client of await self.clients.matchAll({ includeUncontrolled: true, type: 'window' })) {
@@ -13,10 +24,10 @@ async function cacheResources() {
   const cache = await caches.open(CACHE_NAME);
   let bytes = 0;
   for (const asset of OFFLINE.assets) {
-    if (!await cache.match(asset.url)) {
-      const response = await fetch(asset.url, { cache: 'no-store', integrity: asset.integrity });
+    if (!await cache.match(cacheKey(asset.url))) {
+      const response = await fetch(new URL(asset.url, scopeUrl), { cache: 'no-store', integrity: asset.integrity });
       if (!response.ok) throw new Error(`Resource unavailable: ${asset.url}`);
-      await cache.put(asset.url, response);
+      await cache.put(cacheKey(asset.url), response);
     }
     bytes += asset.bytes;
     await notify({ type: 'CACHE_PROGRESS', bytes, totalBytes });
@@ -43,7 +54,7 @@ self.addEventListener('activate', (event) => {
 
 async function missingAssets(cache) {
   const keys = new Set((await cache.keys()).map((request) => new URL(request.url).pathname));
-  return OFFLINE.assets.filter((asset) => !keys.has(asset.url)).map((asset) => asset.url);
+  return OFFLINE.assets.filter((asset) => !keys.has(cacheKey(asset.url))).map((asset) => asset.url);
 }
 
 async function cacheStatus(source) {
@@ -74,7 +85,7 @@ function recoveryPage(missing = []) {
 <title>恬宝快跑! · 修复离线包</title>
 <style>body{margin:24px;background:#e3edff;color:#303052;font:16px/1.7 system-ui}main{max-width:440px;margin:10vh auto;padding:24px;background:#fff;border-radius:24px}button{padding:12px 24px;border:0;border-radius:16px;background:#d63565;color:white;font:inherit}code{font-size:11px;overflow-wrap:anywhere}#meta{font-size:11px;opacity:.75}ul{padding-left:18px;margin:6px 0}</style>
 <main><h1>离线包需要修复</h1><p id="status">请开启家里 Mac 上的游戏服务，并连接同一 Wi-Fi。游戏进度不会被清除。</p>
-<p id="meta">入口 ${escapeHtml(self.location.origin)} · 版本 ${escapeHtml(OFFLINE.version)} · 缺失 ${missing.length} / ${OFFLINE.assets.length} 个文件</p>
+<p id="meta">入口 ${escapeHtml(scopeUrl.href)} · 版本 ${escapeHtml(OFFLINE.version)} · 缺失 ${missing.length} / ${OFFLINE.assets.length} 个文件</p>
 ${missingRows ? `<ul>${missingRows}</ul>` : ''}
 <button id="retry">重试下载</button></main>
 <script>
@@ -119,15 +130,13 @@ void repair();
 </script></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
-async function cachedResponse(request) {
-  const pathname = new URL(request.url).pathname;
-  const key = pathname === '/' ? '/index.html' : pathname;
+async function cachedResponse(request, key) {
   const cache = await caches.open(CACHE_NAME);
   if (request.mode === 'navigate') {
     const missing = await missingAssets(cache);
     if (missing.length) return recoveryPage(missing);
   }
-  const response = await cache.match(key);
+  const response = await cache.match(cacheKey(key));
   if (!response) return new Response('Offline resource missing. Reconnect to the home Wi-Fi and repair the offline download.', { status: 503 });
   const range = request.headers.get('Range');
   if (!range) return response;
@@ -148,5 +157,6 @@ async function cachedResponse(request) {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname === '/' || assetPaths.has(url.pathname)) event.respondWith(cachedResponse(event.request));
+  const key = assetKey(url);
+  if (key && assetPaths.has(key)) event.respondWith(cachedResponse(event.request, key));
 });

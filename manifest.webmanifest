@@ -1,17 +1,17 @@
 {
-  "id": "/",
+  "id": "./",
   "name": "恬宝快跑!",
   "short_name": "恬宝快跑",
-  "description": "恬恬的单人游乐场，完整下载后可离线玩。仅供家庭局域网个人试玩。",
+  "description": "恬恬的单人游乐场，完整下载后可离线玩。仅供家庭试玩。",
   "lang": "zh-CN",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#e3edff",
   "theme_color": "#e3edff",
   "icons": [
-    { "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "./assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }
