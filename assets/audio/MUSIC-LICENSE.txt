@@ -1,0 +1,16 @@
+bgm.mp3
+  "Jumping Around" by Ahjay Stelino
+  https://mixkit.co/free-stock-music/children/
+  License: Mixkit Stock Music Free License (https://mixkit.co/license/#musicFree)
+  Free for personal and commercial projects, no attribution required; do not redistribute the track
+  on its own. Re-encoded locally at 112 kbps.
+
+assets/audio/voice/*.wav
+  Recorded on this Mac with `say -v Tingting` (macOS Mandarin voice), so they are original TTS
+  recordings, not clips from any published game.
+  voice/start.wav is a reworked version of the Eggy Party announcer line ("搞快点搞快点"); it is
+  not subject to any redistribution restriction. The unmodified source recording under
+  assets/audio/original/ is excluded from the offline bundle and is not deployed.
+
+Candidates in assets/audio/candidates/ come from the same Mixkit Children collection and are only
+there for auditioning; delete the folder once a track is picked.

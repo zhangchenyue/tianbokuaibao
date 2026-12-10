@@ -155,3 +155,10 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# 恬宝快跑 private/temporary data
+.local/
+.srl
+.DS_Store
+assets/audio/original/
+assets/audio/candidates/

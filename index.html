@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#e3edff">
+  <title>恬宝快跑! · 恬恬的专属游乐场</title>
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body data-mode="loading">
+  <canvas id="world" aria-label="恬宝快跑!，恬恬的三维单人闯关游戏"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <header class="header">
+    <a class="brand" href="./" aria-label="恬宝快跑!首页"><img src="./assets/favicon.svg" alt="" width="36" height="36"><span>恬宝快跑!<small>TIANBAO RUN!</small></span></a>
+    <div class="header-actions">
+      <button id="pwaButton" class="icon-button pwa-button" aria-label="安装与离线" title="安装与离线"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>安装 / 离线</span></button>
+      <button class="icon-button" id="soundButton" aria-label="关闭音效" aria-pressed="true" title="音效"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5 6 9H3v6h3l5 4V5Z" stroke-linejoin="round"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" stroke-linecap="round"/><path class="sound-off" d="m16 9 5 6m0-6-5 6"/></svg></button>
+      <button class="icon-button" id="helpButton" aria-label="查看玩法说明" title="怎么玩"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9a2.4 2.4 0 0 1 4.7.6c0 1.7-2.4 1.8-2.4 3.5M12 16v.3" stroke-linecap="round"/></svg></button>
+      <button class="icon-button" id="pauseButton" aria-label="暂停游戏" title="暂停 · Esc" hidden><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg></button>
+    </div>
+  </header>
+
+  <main id="home" class="home">
+    <section class="intro">
+      <div class="eyebrow"><span class="tiny-cloud" aria-hidden="true"></span> 恬恬一个人的小冒险</div>
+      <h1>恬恬，<br><span>出发啦！</span><svg class="title-spark" viewBox="0 0 50 50" aria-hidden="true"><path d="M25 4v12M25 34v12M4 25h12M34 25h12M10 10l8 8M32 32l8 8" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></h1>
+      <p class="intro-copy">恬恬的两张地图各分三段：跑圈、投篮、撑过 3 波塌地。先去「积木乐园」，再闯「绿野仙踪」。<br>星星都长在险处，恬恬敢跳才拿得到。<br>掉下赛道也别急，下面的蛋仔岛等着恬恬来玩。</p>
+      <div class="features"><span><i class="feature-dot mint"></i> 2 张地图</span><span><i class="feature-dot peach"></i> 投篮积分</span><span><i class="feature-dot gold"></i> 3 波塌地</span></div>
+      <button id="startButton" class="primary start-button" disabled><span class="play-triangle" aria-hidden="true"></span><span id="startLabel">正在布置游乐场…</span><span class="button-arrow" aria-hidden="true">→</span></button>
+      <div class="load-progress" id="loadProgress" role="progressbar" aria-label="场景加载进度" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span id="loadBar"></span></div>
+      <p class="start-note" id="startNote">角色和场景加载后就能出发</p>
+      <p class="start-goals" id="startGoals"></p>
+      <button id="cupButton" class="cup-button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 4h10v3.2A5 5 0 0 1 7 7.2V4ZM4 4h3m10 0h3M12 12.2V16m-3.5 4h7M6.2 5.4H4.6a2.4 2.4 0 0 0 2.3 3.3m10.2-3.3h1.6a2.4 2.4 0 0 1-2.3 3.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>晋级赛 · 三轮闯关</span><em id="cupProgress">从资格赛开始</em></button>
+      <button id="islandButton" class="cup-button island-button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 18c3-2 6-2 9 0s6 2 9 0M5 14l4-6 3 4 2-3 5 5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>蛋仔岛 · 自由玩</span><em id="islandProgress">直接上岛</em></button>
+      <button id="hideoutButton" class="cup-button hideout-button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 20V9l7-5 7 5v11M9.5 20v-6h5v6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>密道云廊 · 直接进入</span><em>隐藏关</em></button>
+    </section>
+    <aside class="levels" id="levelList" aria-label="关卡选择"></aside>
+    <footer class="home-footer"><span class="desktop-tip"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动 <span class="footer-divider"></span><kbd>空格</kbd> 跳跃 <span class="footer-divider"></span><kbd>Shift</kbd> 滚动</span><span class="touch-tip">触屏也能玩 · 横屏看得更舒服</span><span class="asset-credit">专为恬恬做的游戏 · 蛋仔与蛋仔岛场景由本地资源复刻，仅个人试玩 <span>·</span> 星星 / 旗帜 / 弹簧 Kenney CC0</span></footer>
+  </main>
+
+  <section id="hud" class="hud" aria-label="游戏状态" hidden>
+    <div class="course-progress"><div class="progress-caption"><span id="sectionLabel">出发广场</span><span id="progressLabel">0%</span></div><div class="progress-track"><span id="progressBar"></span><i></i><i></i><i></i></div><div class="cup-line" id="cupLine" hidden></div></div>
+    <div class="score-pills"><div class="score-pill"><svg class="star-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6 7 .9-5 4.8 1.3 7L12 17.4 5.7 21 7 13.7 2 8.9 9 8Z" fill="currentColor"/></svg><strong id="starCount">0</strong><span id="starTotal">/ 3</span></div><div class="score-pill checkpoint-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 20V4m0 1c5-5 9 5 14 0v9c-5 5-9-5-14 0"/></svg><strong id="checkpointCount">0</strong><span id="checkpointTotal">/ 3</span></div><div class="score-pill item-pill" id="itemPill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3.4 20 7v10l-8 3.6L4 17V7Zm-8 3.6 8 3.4 8-3.4M12 14v6.6" stroke-linejoin="round"/></svg><strong id="itemSlot">空手</strong><span id="itemBoost"></span></div><div class="score-pill island-pill" id="coinPill"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.3" fill="currentColor"/></svg><strong id="coinCount">0</strong><span id="coinTotal">/ 5</span></div></div>
+    <div class="game-footer"><span class="desktop-tip"><kbd>WASD / ↑↓←→</kbd> 移动　<kbd>空格</kbd> 跳跃　<kbd>Shift</kbd> 滚动　<kbd>E</kbd> 抓举　<kbd>F</kbd> 道具　<kbd>R</kbd> 回赛道　<kbd>Tab</kbd> 地图　<kbd>H</kbd> 密道</span><span class="game-actions" id="gameActions"><button id="mapButton" class="text-button">地图 <span aria-hidden="true">◫</span></button><button id="hideoutShortButton" class="text-button">密道 <span aria-hidden="true">⇢</span></button><button id="respawnButton" class="text-button">回赛道 <span aria-hidden="true">↺</span></button></span></div>
+  </section>
+
+  <div id="touchControls" class="touch-controls" hidden>
+    <div id="joystickZone" class="joystick-zone" aria-label="在左下区域按住并拖动来移动"><div id="joystick" class="joystick" aria-hidden="true"><div class="joystick-mark"></div><div id="joystickKnob" class="joystick-knob"></div><span>按住拖动</span></div></div>
+    <div class="touch-actions"><button id="grabButton" class="prop-button" aria-label="抓举或放下道具"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><path d="M12 4.2 19.5 8v8L12 19.8 4.5 16V8Z"/><path d="M4.5 8 12 11.8 19.5 8M12 11.8v8" stroke-linejoin="round"/></svg><span>抓举</span></button><button id="useButton" class="prop-button item" aria-label="使用道具，举着箱子时投出去"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><path d="M12 3.5v5m0 8.5v5M3.5 12h5m8.5 0h5M6.4 6.4l3.2 3.2m4.8 4.8 3.2 3.2m0-11.2-3.2 3.2m-4.8 4.8-3.2 3.2" stroke-linecap="round"/></svg><span id="useLabel">道具</span></button><button id="rollButton" class="roll-button" aria-label="滚动加速"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m5 6 6 6-6 6m8-12 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="rollLabel">滚动</span></button><button id="jumpButton" class="jump-button" aria-label="跳跃"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6M5 21h14" stroke-linecap="round" stroke-linejoin="round"/></svg><span>跳跃</span></button></div>
+  </div>
+  <div id="mapOverlay" class="map-overlay" role="dialog" aria-label="蛋仔岛全景地图" hidden>
+    <div class="map-card">
+      <header class="map-head"><strong>蛋仔岛全景</strong><span id="mapHint">点一下想去的地方，恬恬自己走过去</span><button id="mapClose" class="map-close" aria-label="关闭地图">×</button></header>
+      <div class="map-stage"><canvas id="mapCanvas"></canvas></div>
+      <footer class="map-legend"><span><i class="lg-player"></i>恬恬</span><span><i class="lg-coin"></i>蛋仔币</span><span><i class="lg-gate"></i>密道</span><span><i class="lg-ladder"></i>云梯 / 塔</span><span class="map-keys"><kbd>Tab</kbd> / <kbd>M</kbd> 关闭</span></footer>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="respawnFlash" class="respawn-flash" aria-hidden="true"></div>
+
+  <dialog id="pauseDialog" class="modal"><div class="modal-icon pause-illustration" aria-hidden="true">Ⅱ</div><p class="eyebrow centered">TAKE YOUR TIME</p><h2>休息一下</h2><div id="pauseTools" class="pause-tools" aria-label="游戏快捷操作"></div><p>恬恬慢慢来，蛋仔在这里等你。</p><ul id="missionPause" class="mission-list compact" aria-label="本关任务进度"></ul><div class="mission-caption">抵达终点给 1 星 · 下面每个任务再值 1 星</div><button id="resumeButton" class="primary">继续冒险 <span aria-hidden="true">→</span></button><button id="restartButton" class="secondary">从头再来</button><button id="pauseHomeButton" class="text-button">回到首页</button><div class="modal-tip">空格跳跃 · Shift 滚动 · E 抓举 · F 道具 · R 回赛道</div></dialog>
+
+  <dialog id="finishDialog" class="modal finish-modal"><div class="finish-star" aria-hidden="true"><svg viewBox="0 0 80 80"><path d="m40 5 10.5 22 24 3.2-17.5 17 4 24L40 60 19 71.2l4-24-17.5-17 24-3.2Z" fill="#f5c85b" stroke="#fff4c8" stroke-width="5" stroke-linejoin="round"/></svg></div><p class="eyebrow centered">LITTLE STEPS, BIG ADVENTURE</p><h2 id="finishHeading">恬恬到达终点啦！</h2><p class="finish-level" id="finishLevel"></p><div id="ratingStars" class="rating-stars" role="img" aria-label="本关星级"></div><ul id="missionResult" class="mission-list" aria-label="任务完成情况"></ul><p id="finishMessage">恬恬，每一次尝试都让你更厉害一点。</p><div class="result-grid"><div><strong id="resultStars">0 / 3</strong><span id="resultStarsLabel">收集星星</span></div><div><strong id="resultTime">00:00</strong><span>冒险用时</span></div></div><p id="bestResult" class="best-result"></p><button id="nextLevelButton" class="primary" hidden><span id="nextLevelLabel">下一关</span> <span aria-hidden="true">→</span></button><button id="continueButton" class="secondary" hidden></button><button id="replayButton" class="secondary">再玩一次 <span aria-hidden="true">↻</span></button><button id="finishHomeButton" class="text-button">回到首页</button></dialog>
+
+  <dialog id="helpDialog" class="modal help-modal"><p class="eyebrow centered">HOW TO PLAY</p><h2>出发前的小提示</h2><div class="help-items"><p><strong>地图分三段</strong><span>每张地图都按「竞速 → 积分 → 生存」三段来玩：竞速跑到终点就算过；积分段把皮球扔进高高低低的球筐，攒够分数就过；生存段地板会一波波塌下去再长回来，撑过 3 波就过。每段都有一块任务板：过关给 1 星，任务表里的目标各再值 1 星。星星都放在险处，不集齐也能过关。</span></p><p><strong>道具与抓举</strong><span>赛道边上摆着道具：走到旁边按 E / 「抓举」举起来。木箱可以一直举着，按 F / 「道具」朝面前投出去，站稳时再按一次抓举就放下；加速鞋、弹簧、传送球、弹跳绳用掉一次就没了——跑得更快、把脚下弹高、落到哪就到哪、在空中多跳一次。手上只能留一件，先用掉再拿下一个。</span></p><p><strong>晋级赛 · 三轮闯关</strong><span>首页的「晋级赛」按钮把三关连成一串：资格赛 → 半决赛 → 决赛。屏幕上方写着每一轮的晋级线，达标靠的是这一关拿到的星级，时间不会淘汰任何人；没达标就再挑战一次这一轮，通过了才进入下一轮。</span></p><p><strong>先看节奏，再出发</strong><span>旋转门要等空隙或从侧面绕行，摆锤摆开再通过，落石压下来之前冲过去。空格 / 跳跃按钮起跳，Shift / 滚动按钮加速。</span></p><p><strong>踩住传送带与转盘</strong><span>逆着传送带推力修正方向，转盘会慢慢把你带偏；等云朵摆渡靠近再跳上去。全程有旗帜检查点，掉落后从检查点继续，可无限重试。</span></p><p><strong>掉下赛道也别急</strong><span>赛道下方就是蛋仔岛：街道、露台、屋顶都能跑跳，掉下去先落到岛上自由玩。岛西侧的云梯配弹簧能一路爬回出发台，不想爬就按 R 直接回到赛道检查点。岛上不计分，星星还是长在赛道险处。</span></p></div><div class="credits">角色与蛋仔岛场景由本地 APK 资源复刻；赛道构件按官方 UGC 构件录制的尺寸重建，材质与贴图未随包提供。植物与部分道具来自 <a href="https://kenney.nl/assets/platformer-kit" target="_blank" rel="noopener noreferrer">Kenney Platformer Kit</a>（CC0）。非蛋仔派对官方产品，仅个人本地试玩。浏览器预览需通过本地服务打开。</div><button id="helpCloseButton" class="primary">知道啦</button></dialog>
+
+  <dialog id="pwaDialog" class="modal pwa-modal" aria-labelledby="pwaHeading">
+    <h2 id="pwaHeading">装进口袋，随时玩</h2>
+    <p id="offlineStatus" role="status" aria-live="polite">正在检查离线资源…</p>
+    <progress id="offlineProgress" max="100" value="0" aria-label="离线资源下载进度" hidden></progress>
+    <p id="installHint"></p>
+    <section id="lanSetup" class="lan-setup" hidden>
+      <h3>首次在家里 Wi-Fi 下设置</h3>
+      <ol><li><a href="./local-ca.cer" download="Tianbao-Local-CA.cer">下载本机生成的 CA 证书</a>。安卓在系统设置中搜索“安装证书”，选择 CA 证书；iPhone / iPad 安装描述文件后，还需在“证书信任设置”中开启完全信任。</li><li>只安装自己这台 Mac 生成的证书；这会新增一个本地信任来源，不再使用时可删除。不要通过忽略安全警告代替信任证书。</li><li><a id="secureGameLink">打开 HTTPS 游戏</a>，等待“离线已就绪”，再安装到桌面。此入口会带上当前浏览器的游戏进度，不覆盖 HTTPS 下已有进度。</li></ol>
+      <details><summary>核对证书 SHA-256 指纹</summary><code id="certificateFingerprint"></code></details>
+    </section>
+    <p id="updateHint">更新也只从家里 Mac 下载，不依赖公网服务。</p>
+    <p id="offlineOrigin"></p>
+    <p id="storageHint">首次完整下载前不能离线玩。不要清除网站数据；更换浏览器或安装地址需要重新准备离线包。</p>
+    <button id="installButton" class="primary" hidden>安装到手机</button>
+    <button id="offlineRetryButton" class="secondary" hidden>重试 / 修复离线下载</button>
+    <button id="pwaCloseButton" class="secondary">知道啦</button>
+  </dialog>
+
+  <dialog id="errorDialog" class="modal"><h2>游乐场还没准备好</h2><p id="errorMessage">请刷新页面再试一次。</p><button id="reloadButton" class="primary">重新加载</button></dialog>
+  <noscript><div class="no-script">这个小游乐场需要开启 JavaScript 才能运行。</div></noscript>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

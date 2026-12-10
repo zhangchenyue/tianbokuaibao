@@ -1,0 +1,14 @@
+{
+  "name": "cloud-hop-preview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "setup:https": "node tools/setup-https.mjs",
+    "start:lan": "node server.mjs --lan",
+    "build:static": "node tools/build-static.mjs",
+    "test": "node --test tools/*.test.mjs",
+    "check": "node --check server.mjs && node --check sw.js && node --check js/pwa.js && node --check tools/setup-https.mjs && node --check tools/build-static.mjs && node --check js/game.js && node --check js/main.js && node --check js/walkpath.js && node --check js/audio.js"
+  }
+}
