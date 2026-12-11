@@ -86,11 +86,12 @@ export const LEVELS = [
       { tag: 'step1', b: 'zjsmti', size: [7, 1, 5], at: [0, -0.5, -10], top: 0.5, walk: true, color: 'mint' },
       { tag: 'step2', b: 'zjsmti', size: [7, 1, 5], at: [0, 0, -16.5], top: 1, walk: true, color: 'yellow' },
     ],
-    // Ring heights are absolute; the near hoop is throwable from the yard, the far one from the top step.
+    // Ring heights are absolute. Each ring sits 2.1 above its own deck, which puts its sweet spot about four
+    // metres in front — near the deck edge the child walks in from, so one stand-and-toss clears it.
     hoops: [
-      { x: 0, z: -5, y: 1.6, r: 1.05, points: 1, color: 'teal' },
-      { x: 0, z: -11.5, y: 2.1, r: 1, points: 2, color: 'yellow' },
-      { x: 0, z: -18, y: 2.6, r: 0.95, points: 3, color: 'coral' },
+      { x: 0, z: -5, y: 2.1, r: 1.05, points: 1, color: 'teal' },
+      { x: 0, z: -11.5, y: 2.6, r: 1, points: 2, color: 'yellow' },
+      { x: 0, z: -18, y: 3.1, r: 0.95, points: 3, color: 'coral' },
     ],
     hazards: [],
     stars: [],
@@ -219,9 +220,9 @@ export const LEVELS = [
       { tag: 'step2', b: 'zjsmti', size: [7, 1, 5], at: [0, 0, -16.5], top: 1, walk: true, color: 'amber' },
     ],
     hoops: [
-      { x: 0, z: -5, y: 1.6, r: 1.05, points: 1, color: 'wood', label: '稻草人', skin: 'basket' },
-      { x: 0, z: -11.5, y: 2.1, r: 1, points: 2, color: 'cream', label: '铁皮人', skin: 'basket' },
-      { x: 0, z: -18, y: 2.6, r: 0.95, points: 3, color: 'amber', label: '狮子', skin: 'basket' },
+      { x: 0, z: -5, y: 2.1, r: 1.05, points: 1, color: 'wood', label: '稻草人', skin: 'basket' },
+      { x: 0, z: -11.5, y: 2.6, r: 1, points: 2, color: 'cream', label: '铁皮人', skin: 'basket' },
+      { x: 0, z: -18, y: 3.1, r: 0.95, points: 3, color: 'amber', label: '狮子', skin: 'basket' },
     ],
     hazards: [],
     stars: [],

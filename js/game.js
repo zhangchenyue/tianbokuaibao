@@ -43,6 +43,10 @@ const GRAVITY = 23;
 const HOLD_BOX_Y = 1.5;
 // Half-size of a crate / radius of a ball: what a held prop rests on when it is put down or lands.
 const PROP_R = 0.43;
+// The throw is a fixed lob — flat speed forward, fixed lift, no pitch control — so a hoop can only be hit
+// from one distance band, and that band is what the glowing stand-rings teach.
+const THROW_SPEED = 10;
+const THROW_LIFT = 5.5;
 const CAN_R = 0.26;
 const CAN_H = 0.56;
 // Island view follow rate: a 45° forward-diagonal turns the view by about 30°/s, a straight run doesn't.
@@ -1728,7 +1732,7 @@ export class CloudGame {
 
   throwHeld() {
     const item = this.held;
-    this.release(item, 10, 5.5);
+    this.release(item, THROW_SPEED, THROW_LIFT);
     this.itemUses++;
     this.checkGoals();
     this.emit('sound', 'roll');
@@ -1822,6 +1826,7 @@ export class CloudGame {
 
   scoreHoop(item, hoop) {
     this.score += hoop.points;
+    if (hoop.hint && hoop.hint.fade === null) hoop.hint.fade = 1;
     item.velocity = null;
     item.rests = true;
     item.restTimer = 0.7;
@@ -1860,7 +1865,71 @@ export class CloudGame {
     sign.position.set(0, height + (hoop.skin === 'basket' ? 1.9 : 1.5), -hoop.r - 0.2);
     group.add(sign);
     this.course.add(group);
-    this.hoops.push({ x: hoop.x, z: hoop.z, y: hoop.y, r: hoop.r, points: hoop.points });
+    const built = { x: hoop.x, z: hoop.z, y: hoop.y, r: hoop.r, points: hoop.points, hint: null };
+    this.hoops.push(built);
+    this.buildHoopHint(built, color);
+  }
+
+  // Where a flat-footed lob drops through this ring, clamped onto the deck the child walks in on. The marker
+  // teaches the one distance that works; stand away from it and the ball lands short or sails long again.
+  hoopHintSpot(hoop) {
+    for (const platform of this.platforms) {
+      if (platform.gone || platform.tile) continue;
+      const rise = hoop.y - (platform.top + HOLD_BOX_Y);
+      const disc = THROW_LIFT * THROW_LIFT - 2 * GRAVITY * rise;
+      if (disc <= 0) continue;
+      const flight = (THROW_LIFT + Math.sqrt(disc)) / GRAVITY;
+      const reach = THROW_SPEED * flight + 0.9; // the ball leaves 0.9 ahead of the egg
+      const halfW = (platform.round || platform.w / 2) - 0.6;
+      const halfD = (platform.round || platform.d / 2) - 0.6;
+      if (Math.abs(hoop.x - platform.x) > halfW) continue;
+      const z = clamp(hoop.z + reach, platform.z - halfD, platform.z + halfD);
+      // Clamped too far off the true distance and the toss no longer drops in; half a ring of slack is fine.
+      if (Math.abs(z - (hoop.z + reach)) > 0.75) continue;
+      return { x: hoop.x, z, top: platform.top };
+    }
+    return null;
+  }
+
+  buildHoopHint(hoop, color) {
+    const spot = this.hoopHintSpot(hoop);
+    if (!spot) return;
+    const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.05, 8, 36), material);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(spot.x, spot.top + DECK_LIFT + 0.06, spot.z);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.1, 18), material);
+    dot.rotation.x = -Math.PI / 2;
+    dot.position.y = 0.001;
+    ring.add(dot);
+    this.course.add(ring);
+    hoop.hint = { ring, material, x: spot.x, z: spot.z, top: spot.top, inside: false, told: false, fade: null };
+  }
+
+  // Glow the marker under the child's feet and say the cue once per entry; after a basket the marker fades.
+  updateHoopHints(dt) {
+    for (const hoop of this.hoops) {
+      const hint = hoop.hint;
+      if (!hint) continue;
+      if (hint.fade !== null) {
+        hint.fade -= dt * 2.4;
+        if (hint.fade <= 0) { hint.ring.visible = false; hoop.hint = null; continue; }
+        hint.material.opacity = hint.fade * 0.5;
+        continue;
+      }
+      // Grounded matters: a jump that skims over the ring must not read as standing in it.
+      const near = this.grounded
+        && Math.hypot(this.position.x - hint.x, this.position.z - hint.z) < 0.8
+        && Math.abs(this.position.y - hint.top) < 0.6;
+      hint.inside = near;
+      if (!near) hint.told = false;
+      else if (this.held && !hint.told) {
+        hint.told = true;
+        this.emit('toast', '就是这里 · 站定、正对筐投');
+      }
+      const glow = near ? 0.95 : 0.5;
+      hint.material.opacity += (glow - hint.material.opacity) * Math.min(1, dt * 10);
+    }
   }
 
   // The survival floor: patterns are fixed so the wave is readable (the pink ones are going), tiles drop and
@@ -2865,6 +2934,7 @@ export class CloudGame {
       this.idleTime = still ? this.idleTime + dt : 0;
       if(this.idleTime>=15){this.idleTime=0;this.emit('idle');}
       this.updatePlayer(dt);
+      if(this.mode==='playing') this.updateHoopHints(dt);
       // Walking into the open 密道 hands the level switch to main.js outside the physics step.
       if(this.pendingSecret){this.pendingSecret=false;this.emit('secret');}
     }
