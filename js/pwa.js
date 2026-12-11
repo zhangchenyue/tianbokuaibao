@@ -4,6 +4,7 @@ let registration;
 let installPrompt;
 let offlineReady = false;
 let autoRepair = false;
+let currentVersion = '';
 
 if (location.protocol === 'https:' && location.hash.startsWith('#progress=')) {
   try {
@@ -143,6 +144,7 @@ async function initialize() {
       showWaiting();
     } else if (data?.type === 'CACHE_READY') {
       offlineReady = true;
+      currentVersion = data.version || currentVersion;
       $('offlineProgress').hidden = true;
       $('offlineRetryButton').hidden = true;
       status(`离线已就绪 · ${(data.totalBytes / 1048576).toFixed(1)} MB，全部关卡、场景和声音已保存。`);
@@ -182,6 +184,38 @@ async function initialize() {
       status('暂时连不上本地服务器。请开启 Mac 上的服务，连接同一 Wi-Fi 后重试。');
       $('offlineRetryButton').hidden = false;
       console.warn('Offline update failed.', error);
+    }
+  });
+  $('updateCheckButton').addEventListener('click', async () => {
+    if (!registration) {
+      $('updateHint').textContent = '离线功能还没启动；等首页显示“离线已就绪”后再检查更新。';
+      return;
+    }
+    if (registration.waiting) return showWaiting();
+    if (registration.installing) {
+      $('updateHint').textContent = '正在后台下载离线包；下载完成后退出所有游戏窗口，再打开即可更新。';
+      return;
+    }
+    if (!navigator.onLine) {
+      $('updateHint').textContent = '检查更新需要联网：连上 Wi-Fi 或移动网络后再点一次。';
+      return;
+    }
+    $('updateCheckButton').disabled = true;
+    $('updateHint').textContent = '正在检查新版本…';
+    try {
+      await registration.update();
+      if (registration.installing || registration.waiting) {
+        $('updateHint').textContent = '发现新版本，正在后台下载；下载完成后退出所有游戏窗口，再打开即可更新。';
+      } else {
+        $('updateHint').textContent = currentVersion
+          ? `已是最新版本（${currentVersion}）。联网打开时会自动检查，也可以随时手动检查。`
+          : '已是最新版本。联网打开时会自动检查，也可以随时手动检查。';
+      }
+    } catch (error) {
+      $('updateHint').textContent = navigator.onLine ? '检查更新失败，稍后再试。' : '检查更新需要联网：连上 Wi-Fi 或移动网络后再点一次。';
+      console.warn('Manual update check failed.', error);
+    } finally {
+      $('updateCheckButton').disabled = false;
     }
   });
   await registerOffline();

@@ -80,10 +80,11 @@
       <ol><li><a href="./local-ca.cer" download="Tianbao-Local-CA.cer">下载本机生成的 CA 证书</a>。安卓在系统设置中搜索“安装证书”，选择 CA 证书；iPhone / iPad 安装描述文件后，还需在“证书信任设置”中开启完全信任。</li><li>只安装自己这台 Mac 生成的证书；这会新增一个本地信任来源，不再使用时可删除。不要通过忽略安全警告代替信任证书。</li><li><a id="secureGameLink">打开 HTTPS 游戏</a>，等待“离线已就绪”，再安装到桌面。此入口会带上当前浏览器的游戏进度，不覆盖 HTTPS 下已有进度。</li></ol>
       <details><summary>核对证书 SHA-256 指纹</summary><code id="certificateFingerprint"></code></details>
     </section>
-    <p id="updateHint">更新也只从家里 Mac 下载，不依赖公网服务。</p>
+    <p id="updateHint">更新从打开游戏的同一个地址下载。联网打开时会自动检查新版本，也可以随时手动检查。</p>
     <p id="offlineOrigin"></p>
     <p id="storageHint">首次完整下载前不能离线玩。不要清除网站数据；更换浏览器或安装地址需要重新准备离线包。</p>
     <button id="installButton" class="primary" hidden>安装到手机</button>
+    <button id="updateCheckButton" class="secondary">检查更新</button>
     <button id="offlineRetryButton" class="secondary" hidden>重试 / 修复离线下载</button>
     <button id="pwaCloseButton" class="secondary">知道啦</button>
   </dialog>

@@ -276,6 +276,47 @@ test('late download progress cannot overwrite the waiting update status', async 
   assert.equal(element('offlineProgress').hidden, true);
 });
 
+test('manual update check reports the newest version or an available download', async () => {
+  const elements = new Map();
+  const element = (id) => {
+    if (!elements.has(id)) elements.set(id, { classList: { toggle() {} }, handlers: new Map(), addEventListener(type, handler) { this.handlers.set(type, handler); } });
+    return elements.get(id);
+  };
+  let updates = 0;
+  const registration = { active: { postMessage() {} }, waiting: null, installing: null, addEventListener() {}, update: async () => { updates++; } };
+  const nav = { onLine: true, serviceWorker: { getRegistration: async () => registration, addEventListener() {} } };
+  vm.runInNewContext(await readFile(new URL('../js/pwa.js', import.meta.url), 'utf8'), {
+    document: { getElementById: element },
+    location: { protocol: 'http:', hash: '' },
+    window: { isSecureContext: true, matchMedia: () => ({ matches: false }), addEventListener() {} },
+    navigator: nav,
+    console,
+  });
+  await new Promise((done) => setImmediate(done));
+  const check = () => element('updateCheckButton').handlers.get('click')();
+  let before = updates;
+  await check();
+  assert.equal(updates, before + 1);
+  assert.match(element('updateHint').textContent, /已是最新版本/);
+  registration.update = async () => { updates++; registration.installing = { state: 'installing' }; };
+  await check();
+  assert.match(element('updateHint').textContent, /发现新版本.*后台下载/);
+  registration.installing = null;
+  registration.waiting = { state: 'installed' };
+  await check();
+  assert.match(element('updateHint').textContent, /先退出所有游戏标签页/);
+  registration.waiting = null;
+  nav.onLine = false;
+  before = updates;
+  await check();
+  assert.equal(updates, before);
+  assert.match(element('updateHint').textContent, /需要联网/);
+  nav.onLine = true;
+  registration.update = async () => { throw new Error('offline'); };
+  await check();
+  assert.match(element('updateHint').textContent, /检查更新失败/);
+});
+
 test('static build matches the LAN server bundle and excludes private files', async (t) => {
   const root = await realpath(await mkdtemp(resolve(tmpdir(), 'tianbao-build-')));
   t.after(() => rm(root, { recursive: true, force: true }));
