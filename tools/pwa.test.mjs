@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -49,14 +50,22 @@ test('static server restricts files and versions the complete offline bundle', a
   });
 });
 
-function worker({ fail = false, href = 'https://game.local/sw.js' } = {}) {
+function integrityOf(content) {
+  return `sha256-${createHash('sha256').update(content).digest('base64')}`;
+}
+
+function worker({ fail = false, href = 'https://game.local/sw.js', files } = {}) {
+  const entries = files ?? [
+    { url: 'index.html', body: 'home', type: 'text/html' },
+    { url: 'assets/audio/bgm.mp3', body: '0123456789', type: 'audio/mpeg' },
+  ];
   const stores = new Map([['tianbao-offline-old', new Map()], ['unrelated-cache', new Map()]]);
   const handlers = new Map();
   const messages = [];
   const state = { fail };
   let claims = 0;
   let fetches = 0;
-  const resources = [{ url: 'index.html', bytes: 4, integrity: 'sha256-home' }, { url: 'assets/audio/bgm.mp3', bytes: 10, integrity: 'sha256-music' }];
+  const resources = entries.map((entry) => ({ url: entry.url, bytes: entry.body.length, integrity: entry.integrity ?? integrityOf(entry.body) }));
   const client = { postMessage: (message) => messages.push(message) };
   const caches = {
     keys: async () => [...stores.keys()],
@@ -72,14 +81,14 @@ function worker({ fail = false, href = 'https://game.local/sw.js' } = {}) {
     },
   };
   vm.runInNewContext(`const OFFLINE=${JSON.stringify({ version: 'new', assets: resources })};\n${source}`, {
-    URL, Response, Request, Headers, Set, caches,
+    URL, Response, Request, Headers, Set, caches, crypto, btoa,
     fetch: async (url, options) => {
       fetches++;
       const pathname = new URL(String(url)).pathname;
       assert.equal(options.cache, 'no-store');
-      assert.equal(options.integrity, resources.find((asset) => pathname.endsWith(asset.url)).integrity);
       if (state.fail && pathname.endsWith('mp3')) return new Response('', { status: 500 });
-      return new Response(pathname.endsWith('mp3') ? '0123456789' : 'home', { headers: { 'Content-Type': pathname.endsWith('mp3') ? 'audio/mpeg' : 'text/html' } });
+      const entry = entries.find((item) => pathname.endsWith(item.url));
+      return new Response(entry.stream ? entry.stream() : entry.body, { headers: { 'Content-Type': entry.type } });
     },
     self: { location: { origin: 'https://game.local', href }, addEventListener: (name, fn) => handlers.set(name, fn), clients: { matchAll: async () => [client], claim: async () => { claims++; } } },
   });
@@ -104,6 +113,38 @@ test('failed install keeps verified partial assets and leaves the active version
   assert.equal(sw.stores.get('tianbao-offline-new').size, 1, 'index.html was verified before the failure and is kept for resume');
   assert(!sw.messages.some((message) => message.type === 'CACHE_READY'));
   assert(sw.messages.some((message) => message.type === 'CACHE_ERROR'));
+});
+
+test('large assets stream byte progress instead of jumping once per file', async () => {
+  const big = 'x'.repeat(700000);
+  const sw = worker({
+    files: [
+      { url: 'index.html', body: 'home', type: 'text/html' },
+      {
+        url: 'assets/island-backdrop.glb', body: big, type: 'model/gltf-binary',
+        stream: () => new ReadableStream({
+          start(controller) {
+            for (let offset = 0; offset < big.length; offset += 65536) controller.enqueue(new TextEncoder().encode(big.slice(offset, offset + 65536)));
+            controller.close();
+          },
+        }),
+      },
+    ],
+  });
+  await sw.dispatch('install');
+  const progress = sw.messages.filter((message) => message.type === 'CACHE_PROGRESS').map((message) => message.bytes);
+  assert.equal(progress.at(-1), 700004);
+  assert(progress.length > 3, `expected byte-level ticks, saw ${progress.length} updates`);
+  assert(progress.every((bytes, index) => index === 0 || bytes > progress[index - 1]), 'progress only moves forward');
+  assert(progress.some((bytes) => bytes > 4 && bytes < 700004), 'the large file reports before it completes');
+});
+
+test('an integrity mismatch aborts the install without caching the file', async () => {
+  const sw = worker({ files: [{ url: 'index.html', body: 'tampered', type: 'text/html', integrity: integrityOf('home') }] });
+  await assert.rejects(sw.dispatch('install'), /interrupted/);
+  assert.equal(sw.stores.get('tianbao-offline-new')?.size ?? 0, 0);
+  assert(sw.messages.some((message) => message.type === 'CACHE_ERROR'));
+  assert(!sw.messages.some((message) => message.type === 'CACHE_READY'));
 });
 
 test('complete bundle activates atomically without forcing a running game to update', async () => {

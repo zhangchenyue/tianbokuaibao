@@ -20,17 +20,61 @@ async function notify(message) {
   }
 }
 
+const PROGRESS_STEP = 262144;
+
+function digestMatches(buffer, integrity) {
+  const digest = new Uint8Array(buffer);
+  let binary = '';
+  for (const byte of digest) binary += String.fromCharCode(byte);
+  return `sha256-${btoa(binary)}` === integrity;
+}
+
+async function readAsset(response, onProgress) {
+  if (!response.body) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const chunks = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.byteLength;
+    await onProgress(received);
+  }
+  const body = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 async function cacheResources() {
   const cache = await caches.open(CACHE_NAME);
   let bytes = 0;
+  let reported = 0;
+  // Byte-level progress matters: the island backdrop is 74% of the bundle, so per-file updates would leave the bar
+  // frozen for most of the download.
+  const report = async (current, final) => {
+    if (!final && current - reported < PROGRESS_STEP) return;
+    reported = current;
+    await notify({ type: 'CACHE_PROGRESS', bytes: current, totalBytes });
+  };
   for (const asset of OFFLINE.assets) {
     if (!await cache.match(cacheKey(asset.url))) {
-      const response = await fetch(new URL(asset.url, scopeUrl), { cache: 'no-store', integrity: asset.integrity });
+      // fetch integrity withholds the body stream until the whole file is verified, which freezes progress on large
+      // assets; verify the digest ourselves instead.
+      const response = await fetch(new URL(asset.url, scopeUrl), { cache: 'no-store' });
       if (!response.ok) throw new Error(`Resource unavailable: ${asset.url}`);
-      await cache.put(cacheKey(asset.url), response);
+      const body = await readAsset(response, (received) => report(bytes + received));
+      if (!digestMatches(await crypto.subtle.digest('SHA-256', body), asset.integrity)) {
+        throw new Error(`Resource failed integrity check: ${asset.url}`);
+      }
+      await cache.put(cacheKey(asset.url), new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers }));
     }
     bytes += asset.bytes;
-    await notify({ type: 'CACHE_PROGRESS', bytes, totalBytes });
+    await report(bytes, true);
   }
 }
 
