@@ -7,10 +7,11 @@ import { COMPILED } from '../js/levels.js';
 
 const source = await readFile(new URL('../js/game.js', import.meta.url), 'utf8');
 const controls = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
-const methods = ['step', 'contains', 'pushOut', 'spinAlong', 'jump'].map(name => source.match(new RegExp(`^  ${name}\\([^\\n]*\\) \\{[\\s\\S]*?^  \\}`, 'm'))[0]).join('\n');
-const constants = ['RADIUS', 'HEIGHT', 'GRAVITY', 'VOID_Y'].map(name => source.match(new RegExp(`^const ${name} = .*;`, 'm'))[0]).join('\n');
-const context = vm.createContext({ Math, clamp: MathUtils.clamp, damp: MathUtils.damp, THEMES: {} });
+const methods = ['step', 'contains', 'pushOut', 'spinAlong', 'jump', 'roll', 'checkHazards', 'shelled', 'bump'].map(name => source.match(new RegExp(`^  ${name}\\([^\\n]*\\) \\{[\\s\\S]*?^  \\}`, 'm'))[0]).join('\n');
+const constants = ['RADIUS', 'HEIGHT', 'GRAVITY', 'VOID_Y', 'ROLL_TIME', 'ROLL_SPEED', 'ROLL_COOLDOWN', 'ROLL_COAST', 'ROLL_GRIP', 'WALK_GRIP', 'ROLL_GRACE', 'EGG_CENTER'].map(name => source.match(new RegExp(`^const ${name} = .*;`, 'm'))[0]).join('\n');
+const context = vm.createContext({ Math, clamp: MathUtils.clamp, damp: MathUtils.damp, THEMES: {}, COLORS: { coral: 0 } });
 const Physics = vm.runInContext(`${constants}\nclass Physics { ${methods} }; Physics`, context);
+const ROLL = vm.runInContext('({ SPEED: ROLL_SPEED, TIME: ROLL_TIME, COAST: ROLL_COAST })', context);
 const inputFunctions = ['syncInput', 'moveStick'].map(name => controls.match(new RegExp(`function ${name}\\([^\\n]*\\) \\{[\\s\\S]*?\\n\\}`))[0]).join('\n');
 const level = COMPILED.find(level => level.id === 'meadow');
 const dt = 1 / 120;
@@ -22,13 +23,15 @@ function setup(fromTag, toTag, wholeCourse = false) {
   const game = new Physics();
   Object.assign(game, {
     mode: 'playing', elapsed: 0, invulnerable: 0, rollCooldown: 0, rollRemaining: 0,
+    rollCoast: 0, rollDir: { x: 0, z: 1 }, rolls: 0, hazards: [],
     bounceCooldown: 0, boost: 0, jumpBuffer: 0, respawnDelay: 0, coyote: 0,
     grounded: true, support: from, carry: null, extraJump: 0, distance: 0,
     position: new Vector3(from.x, from.top, from.z), velocity: new Vector3(),
     camera: { position: new Vector3(from.x, from.top + 8.5, from.z + 12) }, input: { x: 0, z: 0 },
     platforms, flags: [], stars: [], bouncers: [], level, islandField: null,
     islandSupport: {}, onIsland: false, islandGreeted: false,
-    updateWorld() {}, autoWalkInput() { return null; }, checkHazards() {}, emit() {},
+    player: { rotation: { y: 0 } },
+    updateWorld() {}, autoWalkInput() { return null; }, emit() {}, burst() {}, checkGoals() {},
     respawn() { assert.fail('unexpected void'); },
   });
   const inputContext = vm.createContext({ game, $: () => ({ style: {} }) });
@@ -108,6 +111,49 @@ test('neutral thumb jitter still jumps in place rather than auto-moving', () => 
   assert.equal(game.position.z, from.z);
   assert.equal(game.support, from);
   assert.equal(game.grounded, true);
+});
+
+test('a roll launches at full speed, holds the kick through the tumble, and skids to a stop', () => {
+  const { game } = setup('stone0', 'stone1');
+  const deck = { x: 0, z: 0, w: 60, d: 80, top: 0, dx: 0, dz: 0, belt: 0, turn: 0, round: 0, gone: false };
+  Object.assign(game, { platforms: [deck], support: deck });
+  game.position.set(0, 0, 20);
+  game.roll();
+  assert.equal(Math.hypot(game.velocity.x, game.velocity.z), ROLL.SPEED);
+  const rollFrames = Math.round(ROLL.TIME / dt);
+  let atEnd;
+  for (let frame = 0; frame < rollFrames; frame++) {
+    game.step(dt);
+    assert(game.position.y >= -1e-9, 'the tumble must never sink below the deck');
+    if (frame === rollFrames - 1) atEnd = Math.hypot(game.velocity.x, game.velocity.z);
+  }
+  assert(atEnd > ROLL.SPEED - 1.5, `the kick should survive the whole tumble, got ${atEnd}`);
+  for (let frame = 0; frame < 6; frame++) game.step(dt);
+  assert(Math.hypot(game.velocity.x, game.velocity.z) > 8, 'the egg should coast, not snap back to a walk');
+  for (let frame = 0; frame < 180; frame++) game.step(dt);
+  assert(Math.hypot(game.velocity.x, game.velocity.z) < 0.2, 'the coast should end at rest');
+});
+
+test('a rolling egg passes through hazards that would bump a standing one', () => {
+  const { game } = setup('stone0', 'stone1');
+  const toasts = [];
+  Object.assign(game, {
+    hazards: [{ kind: 'pendulum', center: { x: 0, y: 0.9, z: 10 }, radius: 1.4, tip: '摆锤' }],
+    emit(type, message) { if (type === 'toast') toasts.push(message); },
+  });
+  game.position.set(0, 0, 10);
+  game.velocity.set(0, 0, ROLL.SPEED);
+  game.rollRemaining = 0.4;
+  game.checkHazards();
+  assert.equal(game.velocity.z, ROLL.SPEED, 'mid-roll the shell should carry straight through');
+  game.rollRemaining = 0;
+  game.rollCoast = ROLL.COAST;
+  game.checkHazards();
+  assert.equal(game.velocity.z, ROLL.SPEED, 'the shell should still shrug it off right after the tumble');
+  game.rollCoast = 0;
+  game.checkHazards();
+  assert.equal(game.velocity.y, 5.8, 'a standing egg should still be bumped');
+  assert.deepEqual(toasts, ['摆锤']);
 });
 
 test('course finish metadata matches the relocated finish platform', () => {

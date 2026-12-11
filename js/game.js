@@ -47,6 +47,19 @@ const CAN_R = 0.26;
 const CAN_H = 0.56;
 // Island view follow rate: a 45° forward-diagonal turns the view by about 30°/s, a straight run doesn't.
 const CAM_TURN = 0.95;
+// A roll kicks the egg to ROLL_SPEED and lets it coast: ground grip drops to ROLL_GRIP while rolling and
+// recovers over ROLL_COAST seconds afterwards, so speed bleeds off instead of snapping back to a walk.
+const ROLL_TIME = 0.8;
+const ROLL_SPEED = 11.5;
+const ROLL_COOLDOWN = 2.2;
+const ROLL_COAST = 0.6;
+const ROLL_GRIP = 3.5;
+const WALK_GRIP = 15;
+// The shell keeps shrugging off hazards for this long after the tumble ends, so coasting out of a pendulum's
+// arc does not get the egg flung back the moment the spin stops.
+const ROLL_GRACE = 0.15;
+// Height of the egg's middle above its feet: the tumble pivots here, so no part of the body goes under the deck.
+const EGG_CENTER = 0.72;
 const clamp = THREE.MathUtils.clamp;
 const damp = THREE.MathUtils.damp;
 
@@ -132,6 +145,9 @@ export class CloudGame {
     this.invulnerable = 0;
     this.rollRemaining = 0;
     this.rollCooldown = 0;
+    this.rollCoast = 0;
+    this.rollDir = { x: 0, z: 1 };
+    this.rollTick = -1;
     this.jumpBuffer = 0;
     this.coyote = 0;
     this.bounceCooldown = 0;
@@ -1513,6 +1529,7 @@ export class CloudGame {
     this.collected=0;
     this.rollRemaining=0;
     this.rollCooldown=0;
+    this.rollCoast=0;
     this.jumpBuffer=0;
     this.coyote=0;
     this.bounceCooldown=0;
@@ -1598,6 +1615,7 @@ export class CloudGame {
     this.respawnDelay=0;
     this.invulnerable=0;
     this.rollRemaining=0;
+    this.rollCoast=0;
     this.jumpBuffer=0;
     this.coyote=0;
     this.player.visible=true;
@@ -1613,11 +1631,21 @@ export class CloudGame {
   roll() {
     if(this.mode!=='playing'||this.rollCooldown>0||this.respawnDelay>0) return;
     if (this.held) { this.emit('toast', `举着${ITEMS[this.held.kind].name}滚不起来 · 先扔出去或放下`); return; }
-    this.rollRemaining=0.75;
-    this.rollCooldown=2.6;
+    // The kick goes along the way the egg is already travelling, or the way it faces when standing still;
+    // from there the stick can only bend the roll slowly (see ROLL_GRIP in step).
+    const run = Math.hypot(this.velocity.x, this.velocity.z);
+    const heading = run > 0.5 ? Math.atan2(this.velocity.x, this.velocity.z) : this.player.rotation.y;
+    this.rollDir.x = Math.sin(heading);
+    this.rollDir.z = Math.cos(heading);
+    const kick = ROLL_SPEED * (this.boost > 0 ? 1.5 : 1);
+    this.velocity.x = this.rollDir.x * kick;
+    this.velocity.z = this.rollDir.z * kick;
+    this.rollRemaining = ROLL_TIME;
+    this.rollCooldown = ROLL_COOLDOWN;
     this.rolls++;
     this.checkGoals();
     this.emit('sound','roll');
+    if (this.rolls === 1 && this.hazards.length) this.emit('toast', '滚动时能穿过障碍 · 不会被撞飞');
   }
 
   // Grab and throw, the way the real game does it: a crate stays in the hands and flies when thrown,
@@ -2068,6 +2096,7 @@ export class CloudGame {
     if(!manual)this.falls++;
     this.respawnDelay=0.45;
     this.rollRemaining=0;
+    this.rollCoast=0;
     this.jumpBuffer=0;
     this.carry=null;
     this.velocity.set(0,0,0);
@@ -2168,7 +2197,10 @@ export class CloudGame {
     this.elapsed+=dt;
     this.invulnerable=Math.max(0,this.invulnerable-dt);
     this.rollCooldown=Math.max(0,this.rollCooldown-dt);
+    const wasRolling=this.rollRemaining>0;
     this.rollRemaining=Math.max(0,this.rollRemaining-dt);
+    if(wasRolling&&this.rollRemaining===0) this.rollCoast=ROLL_COAST;
+    else this.rollCoast=Math.max(0,this.rollCoast-dt);
     this.bounceCooldown=Math.max(0,this.bounceCooldown-dt);
     this.boost=Math.max(0,this.boost-dt);
     this.jumpBuffer=Math.max(0,this.jumpBuffer-dt);
@@ -2210,7 +2242,8 @@ export class CloudGame {
       this.emit('sound','spring');
       this.emit('toast','弹跳绳 · 在空中又跳了一次');
     }
-    const speed=(this.rollRemaining>0?10.8:6.8)*(this.boost>0?1.5:1);
+    const rolling=this.rollRemaining>0;
+    const speed=(rolling?ROLL_SPEED:6.8)*(this.boost>0?1.5:1);
     const steer=this.autoWalkInput(dt);
     const inX=steer?steer.x:this.input.x;
     const inZ=steer?steer.z:this.input.z;
@@ -2218,7 +2251,10 @@ export class CloudGame {
     const strafe=inX/Math.max(1,length);
     const forward=-inZ/Math.max(1,length);
     const belt=this.grounded&&this.support?this.support.belt:0;
-    const acceleration=this.grounded?15:7;
+    // Grip is what makes a roll feel like momentum: the egg keeps its kick while rolling and only lets go of
+    // it gradually once the tumble ends, instead of snapping back to walking speed.
+    const grip=rolling?ROLL_GRIP:WALK_GRIP-(WALK_GRIP-ROLL_GRIP)*(this.rollCoast/ROLL_COAST);
+    const acceleration=this.grounded?(this.rollCoast>0||rolling?grip:WALK_GRIP):7;
     // Steer in the camera's frame, not the world's: W always means "away from the camera", so the forward
     // the screen shows and the forward the egg takes are the same move, on the track and on the island.
     const fromX=this.position.x-this.camera.position.x;
@@ -2226,8 +2262,13 @@ export class CloudGame {
     if(Math.hypot(fromX,fromZ)>0.5)this.inputYaw=Math.atan2(fromX,fromZ);
     const fx=Math.sin(this.inputYaw);
     const fz=Math.cos(this.inputYaw);
-    this.velocity.x=damp(this.velocity.x,(fx*forward-fz*strafe)*speed,acceleration,dt);
-    this.velocity.z=damp(this.velocity.z,(fz*forward+fx*strafe)*speed+belt,acceleration,dt);
+    // A roll aims at full speed for its whole length, stick or no stick: the low grip above is what keeps the
+    // kick alive, and with no stick it tumbles on along the way it was launched.
+    const coastOn=rolling&&length<0.01;
+    const aimX=coastOn?this.rollDir.x:fx*forward-fz*strafe;
+    const aimZ=coastOn?this.rollDir.z:fz*forward+fx*strafe;
+    this.velocity.x=damp(this.velocity.x,aimX*speed,acceleration,dt);
+    this.velocity.z=damp(this.velocity.z,aimZ*speed+belt,acceleration,dt);
     // A guided launch owns the horizontal velocity until the egg is standing on something again. The player
     // can still steer up/down and the view still follows; only the crossing of the gap is taken off their hands.
     if(this.carry) {
@@ -2435,6 +2476,7 @@ export class CloudGame {
     this.velocity.set(0,0,0);
     this.distance=1;
     this.rollRemaining=0;
+    this.rollCoast=0;
     this.body.rotation.set(0,0,0);
     this.player.rotation.y=0;
     for(const color of [COLORS.coral,COLORS.teal,COLORS.yellow,COLORS.purple]) this.burst(this.position,color,24);
@@ -2474,7 +2516,7 @@ export class CloudGame {
   }
 
   checkHazards() {
-    if (this.invulnerable > 0) return;
+    if (this.invulnerable > 0 || this.shelled()) return;
     const feet = this.position.y;
     const head = feet + HEIGHT;
     for (const hazard of this.hazards) {
@@ -2508,6 +2550,11 @@ export class CloudGame {
     }
   }
 
+  // Tucked into the shell: hazards pass through a rolling egg, and for ROLL_GRACE after it stops.
+  shelled() {
+    return this.rollRemaining > 0 || this.rollCoast > ROLL_COAST - ROLL_GRACE;
+  }
+
   bump(x, z, message) {
     const length = Math.hypot(x, z) || 1;
     this.velocity.set(x / length * 10, 5.8, z / length * 10);
@@ -2517,6 +2564,7 @@ export class CloudGame {
     this.coyote = 0;
     this.jumpBuffer = 0;
     this.rollRemaining = 0;
+    this.rollCoast = 0;
     this.invulnerable = 1.1;
     this.emit('sound', 'bump');
     this.emit('toast', message);
@@ -2557,11 +2605,25 @@ export class CloudGame {
     const stretch = home || win || this.grounded ? 1 : 1.07;
     this.squash = damp(this.squash, rolling ? 0.91 : stretch - this.landing * 0.28, 24, dt);
     this.body.scale.set(1 / Math.sqrt(this.squash), this.squash, 1 / Math.sqrt(this.squash));
-    this.body.position.y = win ? Math.abs(Math.sin(this.poseTime * 5)) * 0.35 : 0;
+    if (!rolling) this.body.position.y = win ? Math.abs(Math.sin(this.poseTime * 5)) * 0.35 : 0;
     const lean = walking ? 0.17 : 0;
-    this.body.rotation.x = rolling
-      ? Math.PI * 4 * (1 - this.rollRemaining / 0.75)
-      : damp(this.body.rotation.x, lean, 12, dt);
+    if (rolling) {
+      // Two somersaults that ease to a stop, tumbling about the egg's middle: the body is moved by whatever the
+      // rotation would otherwise swing below the deck, so the shell stays on the floor instead of sinking into it.
+      const progress = 1 - this.rollRemaining / ROLL_TIME;
+      const angle = Math.PI * 4 * (1 - (1 - progress) * (1 - progress));
+      this.body.rotation.x = angle;
+      this.body.position.y = EGG_CENTER * (1 - Math.cos(angle));
+      this.body.position.z = -EGG_CENTER * Math.sin(angle);
+      const tick = Math.floor(this.rollRemaining / 0.1);
+      if (this.grounded && tick !== this.rollTick) this.burst(this.position, COLORS.cream, 2);
+      this.rollTick = tick;
+    } else {
+      // Whole turns are already invisible; unwinding them would play the roll backwards as the lean settles.
+      const turns = this.body.rotation.x - Math.round(this.body.rotation.x / (Math.PI * 2)) * Math.PI * 2;
+      this.body.rotation.x = damp(turns, lean, 12, dt);
+      this.body.position.z = 0;
+    }
     this.actions.run1.timeScale = clamp(speed / 5.2, 0.55, 1.7);
     this.playClip(
       rolling ? 'run1'
