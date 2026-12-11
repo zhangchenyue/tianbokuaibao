@@ -304,7 +304,7 @@ test('manual update check reports the newest version or an available download', 
   registration.installing = null;
   registration.waiting = { state: 'installed' };
   await check();
-  assert.match(element('updateHint').textContent, /先退出所有游戏标签页/);
+  assert.match(element('updateHint').textContent, /下次打开游戏会自动更新/);
   registration.waiting = null;
   nav.onLine = false;
   before = updates;
@@ -315,6 +315,60 @@ test('manual update check reports the newest version or an available download', 
   registration.update = async () => { throw new Error('offline'); };
   await check();
   assert.match(element('updateHint').textContent, /检查更新失败/);
+});
+
+async function updateHarness({ waiting = null, installing = null } = {}) {
+  const elements = new Map();
+  const element = (id) => {
+    if (!elements.has(id)) {
+      elements.set(id, {
+        open: false, hidden: false, textContent: '', value: 0, classList: { toggle() {} },
+        handlers: new Map(),
+        showModal() { this.open = true; }, close() { this.open = false; },
+        addEventListener(type, handler) { this.handlers.set(type, handler); },
+      });
+    }
+    return elements.get(id);
+  };
+  const posted = [];
+  const controller = { postMessage() {} };
+  const registration = { active: controller, waiting, installing, addEventListener() {}, update: async () => {} };
+  const nav = { onLine: true, serviceWorker: { getRegistration: async () => registration, controller, addEventListener() {} } };
+  vm.runInNewContext(await readFile(new URL('../js/pwa.js', import.meta.url), 'utf8'), {
+    document: { getElementById: element },
+    location: { protocol: 'http:', hash: '' },
+    window: { isSecureContext: true, matchMedia: () => ({ matches: false }), addEventListener() {} },
+    navigator: nav,
+    console,
+  });
+  return { element, posted, registration };
+}
+
+test('a waiting update opens the forced dialog and reloads into the new version', async () => {
+  const { element, posted } = await updateHarness({ waiting: { state: 'installed', postMessage: (message) => posted.push(message) } });
+  await new Promise((done) => setImmediate(done));
+  assert.equal(element('updateDialog').open, true);
+  assert.match(element('updateStatus').textContent, /更新已就绪/);
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].type, 'SKIP_WAITING');
+});
+
+test('cancelling the update dialog keeps the old version until the next launch', async () => {
+  const stateHandlers = [];
+  const installing = { state: 'installing', addEventListener: (type, handler) => { if (type === 'statechange') stateHandlers.push(handler); } };
+  const { element, posted, registration } = await updateHarness({ installing });
+  await new Promise((done) => setImmediate(done));
+  for (const handler of stateHandlers) handler();
+  assert.equal(element('updateDialog').open, true);
+  assert.match(element('updateStatus').textContent, /正在下载更新/);
+  element('updateCancelButton').handlers.get('click')();
+  assert.equal(element('updateDialog').open, false);
+  registration.waiting = { state: 'installed', postMessage: (message) => posted.push(message) };
+  installing.state = 'installed';
+  for (const handler of stateHandlers) handler();
+  assert.deepEqual(posted, []);
+  assert.equal(element('updateDialog').open, false);
+  assert.match(element('updateHint').textContent, /已暂缓更新/);
 });
 
 test('static build matches the LAN server bundle and excludes private files', async (t) => {

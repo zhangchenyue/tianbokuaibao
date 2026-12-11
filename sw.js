@@ -65,6 +65,7 @@ async function cacheStatus(source) {
 
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'CACHE_STATUS') event.waitUntil(cacheStatus(event.source));
+  if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
   if (event.data?.type === 'CACHE_REPAIR') {
     // A failed repair must never delete already-verified assets; retrying resumes from what is cached.
     event.waitUntil(cacheResources().then(() => cacheStatus(event.source)).catch(async () => {
