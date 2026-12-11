@@ -50,8 +50,28 @@ async function readAsset(response, onProgress) {
   return body;
 }
 
+async function previousCaches() {
+  const names = await caches.keys();
+  return Promise.all(names.filter((name) => name !== CACHE_NAME && name.startsWith(CACHE_PREFIX)).map((name) => caches.open(name)));
+}
+
+async function reusePrevious(cachesBefore, key, integrity) {
+  for (const previous of cachesBefore) {
+    const response = await previous.match(key);
+    if (!response) continue;
+    const body = new Uint8Array(await response.arrayBuffer());
+    if (digestMatches(await crypto.subtle.digest('SHA-256', body), integrity)) {
+      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+    }
+  }
+  return null;
+}
+
 async function cacheResources() {
   const cache = await caches.open(CACHE_NAME);
+  // The version hash changes on every deploy, so the fresh cache starts empty even when nearly all assets are identical;
+  // re-verified copies from the previous cache keep updates from re-downloading the 19 MB backdrop.
+  const older = await previousCaches();
   let bytes = 0;
   let reported = 0;
   // Byte-level progress matters: the island backdrop is 74% of the bundle, so per-file updates would leave the bar
@@ -63,15 +83,20 @@ async function cacheResources() {
   };
   for (const asset of OFFLINE.assets) {
     if (!await cache.match(cacheKey(asset.url))) {
-      // fetch integrity withholds the body stream until the whole file is verified, which freezes progress on large
-      // assets; verify the digest ourselves instead.
-      const response = await fetch(new URL(asset.url, scopeUrl), { cache: 'no-store' });
-      if (!response.ok) throw new Error(`Resource unavailable: ${asset.url}`);
-      const body = await readAsset(response, (received) => report(bytes + received));
-      if (!digestMatches(await crypto.subtle.digest('SHA-256', body), asset.integrity)) {
-        throw new Error(`Resource failed integrity check: ${asset.url}`);
+      const reused = await reusePrevious(older, cacheKey(asset.url), asset.integrity);
+      if (reused) {
+        await cache.put(cacheKey(asset.url), reused);
+      } else {
+        // fetch integrity withholds the body stream until the whole file is verified, which freezes progress on large
+        // assets; verify the digest ourselves instead.
+        const response = await fetch(new URL(asset.url, scopeUrl), { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Resource unavailable: ${asset.url}`);
+        const body = await readAsset(response, (received) => report(bytes + received));
+        if (!digestMatches(await crypto.subtle.digest('SHA-256', body), asset.integrity)) {
+          throw new Error(`Resource failed integrity check: ${asset.url}`);
+        }
+        await cache.put(cacheKey(asset.url), new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers }));
       }
-      await cache.put(cacheKey(asset.url), new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers }));
     }
     bytes += asset.bytes;
     await report(bytes, true);

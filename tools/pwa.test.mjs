@@ -115,6 +115,27 @@ test('failed install keeps verified partial assets and leaves the active version
   assert(sw.messages.some((message) => message.type === 'CACHE_ERROR'));
 });
 
+test('unchanged assets are copied from the previous version instead of re-downloaded', async () => {
+  const sw = worker();
+  const previous = sw.stores.get('tianbao-offline-old');
+  previous.set('/index.html', new Response('home', { headers: { 'Content-Type': 'text/html' } }));
+  previous.set('/assets/audio/bgm.mp3', new Response('0123456789', { headers: { 'Content-Type': 'audio/mpeg' } }));
+  await sw.dispatch('install');
+  assert.equal(sw.fetches, 0, 'verified previous assets need no network');
+  assert.equal(sw.stores.get('tianbao-offline-new').size, 2);
+  assert.equal(await (await sw.request('/assets/audio/bgm.mp3')).text(), '0123456789');
+});
+
+test('a previous cache entry that no longer matches the digest is re-downloaded', async () => {
+  const sw = worker();
+  const previous = sw.stores.get('tianbao-offline-old');
+  previous.set('/index.html', new Response('home'));
+  previous.set('/assets/audio/bgm.mp3', new Response('stale'));
+  await sw.dispatch('install');
+  assert.equal(sw.fetches, 1);
+  assert.equal(await (await sw.request('/assets/audio/bgm.mp3')).text(), '0123456789');
+});
+
 test('large assets stream byte progress instead of jumping once per file', async () => {
   const big = 'x'.repeat(700000);
   const sw = worker({
